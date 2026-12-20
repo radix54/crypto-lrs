@@ -12,7 +12,7 @@ crypto protocol spec for the design; decision numbers (D1-D27) refer to it.
 | Path | Contents |
 | --- | --- |
 | `lrs.go` | `Scheme` interface: Sign, Verify (returns the linkage tag) and its contract |
-| `ring.go` | Canonical ring: keys sorted by bytes, duplicates removed |
+| `ring.go` | Canonical ring: keys sorted by bytes, duplicates removed; `Encode` and its strict inverse `DecodeRing` |
 | `scope.go` | Link-scope derivation from a domain tag and an id |
 | `errors.go` | Sentinel errors shared by every scheme |
 | `lsag/` | LSAG (Liu-Wei-Wong 2004) over `go.dedis.ch/kyber/v4/sign/anon` v4.0.2, pinned (D17) |

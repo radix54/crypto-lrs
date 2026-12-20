@@ -7,6 +7,8 @@ var (
 	ErrInvalidSignature = errors.New("lrs: invalid signature")
 	// ErrEmptyRing means a ring has no members.
 	ErrEmptyRing = errors.New("lrs: empty ring")
+	// ErrRingEncoding means encoded ring bytes are malformed or not canonical.
+	ErrRingEncoding = errors.New("lrs: malformed ring encoding")
 	// ErrEmptyScope means a link scope is empty. An empty scope would link
 	// signatures across every context, so schemes refuse it.
 	ErrEmptyScope = errors.New("lrs: empty link scope")

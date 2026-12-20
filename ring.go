@@ -46,6 +46,37 @@ func (r Ring) Index(pk []byte) int {
 	return i
 }
 
+// DecodeRing is the strict inverse of Encode. It accepts u32(n) followed by
+// exactly n keys of keySize bytes, with n at least 1 and the keys in strictly
+// increasing byte order, which is the only order Encode writes. Every accepted
+// input therefore encodes back to the same bytes. The ring copies the keys.
+func DecodeRing(b []byte, keySize int) (Ring, error) {
+	if keySize <= 0 {
+		return Ring{}, ErrKeySize
+	}
+	if len(b) < 4 {
+		return Ring{}, ErrRingEncoding
+	}
+	n := uint64(binary.BigEndian.Uint32(b))
+	if n == 0 {
+		return Ring{}, ErrEmptyRing
+	}
+	body := b[4:]
+	if len(body)%keySize != 0 || uint64(len(body)/keySize) != n { //nolint:gosec // a length over a positive size is never negative
+		return Ring{}, ErrRingEncoding
+	}
+	keys := make([][]byte, 0, n)
+	for len(body) > 0 {
+		k := bytes.Clone(body[:keySize])
+		if len(keys) > 0 && bytes.Compare(keys[len(keys)-1], k) >= 0 {
+			return Ring{}, ErrRingEncoding
+		}
+		keys = append(keys, k)
+		body = body[keySize:]
+	}
+	return Ring{keys: keys}, nil
+}
+
 // Encode returns u32(n) followed by the n keys, in ring order.
 func (r Ring) Encode() []byte {
 	size := 4
