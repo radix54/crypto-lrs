@@ -16,7 +16,6 @@ crypto protocol spec for the design; decision numbers (D1-D20) refer to it.
     | `ring.go` | Canonical ring: keys sorted by bytes, duplicates removed |
     | `scope.go` | Link-scope derivation from a domain tag and an id |
     | `lsag/` | LSAG (Liu-Wei-Wong 2004) over `go.dedis.ch/kyber/v4/sign/anon` v4.0.2, pinned (D17) |
-    | `testdata/` | Known-answer vectors, including the signature length per ring size |
 
     This library knows nothing about anon-fb: the domain tags it is called with live
     in anon-fb-protocol.
