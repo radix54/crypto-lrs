@@ -2,8 +2,20 @@
 // Group signature of Liu, Wei and Wong (2004), using the edwards25519 suite of
 // go.dedis.ch/kyber/v4/sign/anon, pinned at v4.0.2 (D17).
 //
-// The scheme always produces linkable signatures. Nil and empty byte slices
-// denote the same empty link scope. Use a distinct scope for each feedback round.
+// The scheme always produces linkable signatures and refuses an empty link
+// scope (lrs.ErrEmptyScope). Use a distinct scope for each feedback round.
+//
+// Kyber departs from the paper in one place: its challenge hash takes the link
+// scope where Liu, Wei and Wong hash the list of ring keys, and the link base
+// point is derived from the scope, not from the ring. The ring is still bound:
+// every key enters the challenge chain, so a signature made over one ring does
+// not verify over another. A cyclic shift of the ring would verify, but
+// lrs.Ring has one canonical order, so a shifted ring cannot be expressed.
+//
+// Kyber's decoders accept non-reduced scalars, non-canonical point encodings
+// and points outside the prime-order subgroup. This package rejects all three
+// before calling Kyber: otherwise anyone could re-encode a valid signature into
+// new bytes, and a signer could present several linkage tags in one scope.
 package lsag
 
 import (
@@ -17,7 +29,7 @@ import (
 	"go.dedis.ch/kyber/v4/sign/anon"
 )
 
-// ID is the suite identifier of LSAG over edwards25519.
+// ID is the crypto-lrs suite identifier of LSAG over edwards25519.
 const ID lrs.SuiteID = 0x0001
 
 // PublicKeySize is the size of an encoded edwards25519 point.
@@ -60,6 +72,9 @@ func (s Scheme) Sign(msg []byte, ring lrs.Ring, scope []byte, signer int, secret
 	if signer < 0 || signer >= ring.Len() {
 		return nil, lrs.ErrNotMember
 	}
+	if len(scope) == 0 {
+		return nil, lrs.ErrEmptyScope
+	}
 
 	suite := edwards25519.NewBlakeSHA256Ed25519()
 	secret := suite.Scalar().(canonicalScalar)
@@ -77,7 +92,8 @@ func (s Scheme) Sign(msg []byte, ring lrs.Ring, scope []byte, signer int, secret
 		return nil, lrs.ErrNotMember
 	}
 
-	sig := anon.Sign(suite, msg, set, linkScope(scope), signer, secret)
+	// scope is non-empty, so Kyber produces a linkable signature.
+	sig := anon.Sign(suite, msg, set, scope, signer, secret)
 	if len(sig) != s.SignatureSize(ring.Len()) {
 		return nil, fmt.Errorf("lsag: unexpected encoded signature size %d", len(sig))
 	}
@@ -88,6 +104,9 @@ func (s Scheme) Sign(msg []byte, ring lrs.Ring, scope []byte, signer int, secret
 func (s Scheme) Verify(msg []byte, ring lrs.Ring, scope []byte, sig []byte) (lrs.Tag, error) {
 	if ring.Len() == 0 {
 		return nil, lrs.ErrEmptyRing
+	}
+	if len(scope) == 0 {
+		return nil, lrs.ErrEmptyScope
 	}
 	if len(sig) != s.SignatureSize(ring.Len()) {
 		return nil, lrs.ErrInvalidSignature
@@ -108,9 +127,10 @@ func (s Scheme) Verify(msg []byte, ring lrs.Ring, scope []byte, sig []byte) (lrs
 	if err != nil {
 		return nil, err
 	}
-	tag, err := anon.Verify(suite, msg, set, linkScope(scope), sig)
+	tag, err := anon.Verify(suite, msg, set, scope, sig)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", lrs.ErrInvalidSignature, err)
+		// Every encoding was checked above, so only the ring equation can fail.
+		return nil, fmt.Errorf("%w: ring equation does not close", lrs.ErrInvalidSignature)
 	}
 	return tag, nil
 }
@@ -164,12 +184,4 @@ func decodePoint(suite *edwards25519.SuiteEd25519, encoded []byte) (kyber.Point,
 		return nil, lrs.ErrInvalidPublicKey
 	}
 	return point, nil
-}
-
-func linkScope(scope []byte) []byte {
-	if scope == nil {
-		// Kyber uses nil to select its unlinkable signature format.
-		return []byte{}
-	}
-	return scope
 }

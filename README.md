@@ -5,21 +5,21 @@
 Linkable ring signatures behind a small interface, with an LSAG adapter over DEDIS Kyber.
 
 Part of the anonymous feedback system (anon-fb). See the architecture and
-crypto protocol spec for the design; decision numbers (D1-D20) refer to it.
+crypto protocol spec for the design; decision numbers (D1-D27) refer to it.
 
+## Layout
 
-    ## Layout
+| Path | Contents |
+| --- | --- |
+| `lrs.go` | `Scheme` interface: Sign, Verify (returns the linkage tag) and its contract |
+| `ring.go` | Canonical ring: keys sorted by bytes, duplicates removed |
+| `scope.go` | Link-scope derivation from a domain tag and an id |
+| `errors.go` | Sentinel errors shared by every scheme |
+| `lsag/` | LSAG (Liu-Wei-Wong 2004) over `go.dedis.ch/kyber/v4/sign/anon` v4.0.2, pinned (D17) |
+| `testdata/` | Deterministic known-answer vectors for rings of 1, 3 and 10 members |
 
-    | Path | Contents |
-    | --- | --- |
-    | `lrs.go` | `Scheme` interface: Sign, Verify (returns the linkage tag) |
-    | `ring.go` | Canonical ring: keys sorted by bytes, duplicates removed |
-    | `scope.go` | Link-scope derivation from a domain tag and an id |
-    | `lsag/` | LSAG (Liu-Wei-Wong 2004) over `go.dedis.ch/kyber/v4/sign/anon` v4.0.2, pinned (D17) |
-
-    This library knows nothing about anon-fb: the domain tags it is called with live
-    in anon-fb-protocol.
-
+This library knows nothing about anon-fb: the domain tags it is called with live
+in anon-fb-protocol.
 
 ## Development
 
