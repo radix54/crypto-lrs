@@ -267,6 +267,31 @@ func TestSignatureSize(t *testing.T) {
 	}
 }
 
+// TestSignatureSizeMatchesSignatures checks the size formula against real
+// signatures over rings of 2 to 1000 members. The 1000-member ring is skipped
+// with -short.
+func TestSignatureSizeMatchesSignatures(t *testing.T) {
+	scheme := lsag.Scheme{}
+	msg, scope := []byte("feedback"), testScope(1)
+	for _, n := range []int{2, 3, 16, 100, 1000} {
+		if n > 100 && testing.Short() {
+			continue
+		}
+		ring, secrets := testRing(t, n)
+		signer := n / 2
+		sig, err := scheme.Sign(msg, ring, scope, signer, secrets[signer])
+		if err != nil {
+			t.Fatalf("n=%d: Sign: %v", n, err)
+		}
+		if len(sig) != scheme.SignatureSize(n) {
+			t.Errorf("n=%d: signature is %d bytes, SignatureSize says %d", n, len(sig), scheme.SignatureSize(n))
+		}
+		if _, err := scheme.Verify(msg, ring, scope, sig); err != nil {
+			t.Errorf("n=%d: Verify: %v", n, err)
+		}
+	}
+}
+
 // signWithTaggedTorsion follows Kyber's anon.Sign step by step, but publishes
 // x*H + torsion as the tag and retries until the signer's challenge is even.
 func signWithTaggedTorsion(t *testing.T, msg []byte, set anon.Set, scope []byte, mine int, x kyber.Scalar, torsion kyber.Point) []byte {
