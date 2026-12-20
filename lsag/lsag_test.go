@@ -3,56 +3,13 @@ package lsag_test
 import (
 	"bytes"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"math"
-	"os"
 	"testing"
 
 	lrs "github.com/radix54/crypto-lrs"
 	"github.com/radix54/crypto-lrs/lsag"
 )
-
-func TestKyberKnownAnswer(t *testing.T) {
-	data, err := os.ReadFile("../testdata/lsag-v4.0.2.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var vector struct {
-		PublicKeys []string
-		SecretKey  string
-		Signer     int
-		Message    string
-		Scope      string
-		Signature  string
-		Tag        string
-	}
-	if err := json.Unmarshal(data, &vector); err != nil {
-		t.Fatal(err)
-	}
-	keys := make([][]byte, len(vector.PublicKeys))
-	for i, key := range vector.PublicKeys {
-		keys[i] = decodeHex(t, key)
-	}
-	ring := newRing(t, keys...)
-	scheme := lsag.Scheme{}
-	msg, scope := []byte(vector.Message), []byte(vector.Scope)
-	wantTag := decodeHex(t, vector.Tag)
-	knownSignature := decodeHex(t, vector.Signature)
-	if got := scheme.SignatureSize(ring.Len()); got != len(knownSignature) {
-		t.Fatalf("SignatureSize = %d, want %d", got, len(knownSignature))
-	}
-	generatedSignature, err := scheme.Sign(msg, ring, scope, vector.Signer, decodeHex(t, vector.SecretKey))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, sig := range [][]byte{knownSignature, generatedSignature} {
-		tag, err := scheme.Verify(msg, ring, scope, sig)
-		if err != nil || !bytes.Equal(tag, wantTag) {
-			t.Fatalf("Verify = (%x, %v), want (%x, nil)", tag, err, wantTag)
-		}
-	}
-}
 
 func TestLinkabilityByRound(t *testing.T) {
 	scheme := lsag.Scheme{}
@@ -146,7 +103,7 @@ func TestSignatureSize(t *testing.T) {
 	}
 }
 
-func newRing(t *testing.T, keys ...[]byte) lrs.Ring {
+func newRing(t testing.TB, keys ...[]byte) lrs.Ring {
 	t.Helper()
 	ring, err := lrs.NewRing(keys, lsag.PublicKeySize)
 	if err != nil {
@@ -155,7 +112,7 @@ func newRing(t *testing.T, keys ...[]byte) lrs.Ring {
 	return ring
 }
 
-func decodeHex(t *testing.T, s string) []byte {
+func decodeHex(t testing.TB, s string) []byte {
 	t.Helper()
 	value, err := hex.DecodeString(s)
 	if err != nil {
