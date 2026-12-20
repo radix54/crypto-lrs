@@ -2,8 +2,8 @@
 // Group signature of Liu, Wei and Wong (2004), using the edwards25519 suite of
 // go.dedis.ch/kyber/v4/sign/anon, pinned at v4.0.2 (D17).
 //
-// The scheme always produces linkable signatures. Nil and empty byte slices
-// denote the same empty link scope. Use a distinct scope for each feedback round.
+// The scheme always produces linkable signatures and refuses an empty link
+// scope (lrs.ErrEmptyScope). Use a distinct scope for each feedback round.
 package lsag
 
 import (
@@ -60,6 +60,9 @@ func (s Scheme) Sign(msg []byte, ring lrs.Ring, scope []byte, signer int, secret
 	if signer < 0 || signer >= ring.Len() {
 		return nil, lrs.ErrNotMember
 	}
+	if len(scope) == 0 {
+		return nil, lrs.ErrEmptyScope
+	}
 
 	suite := edwards25519.NewBlakeSHA256Ed25519()
 	secret := suite.Scalar().(canonicalScalar)
@@ -77,7 +80,8 @@ func (s Scheme) Sign(msg []byte, ring lrs.Ring, scope []byte, signer int, secret
 		return nil, lrs.ErrNotMember
 	}
 
-	sig := anon.Sign(suite, msg, set, linkScope(scope), signer, secret)
+	// scope is non-empty, so Kyber produces a linkable signature.
+	sig := anon.Sign(suite, msg, set, scope, signer, secret)
 	if len(sig) != s.SignatureSize(ring.Len()) {
 		return nil, fmt.Errorf("lsag: unexpected encoded signature size %d", len(sig))
 	}
@@ -88,6 +92,9 @@ func (s Scheme) Sign(msg []byte, ring lrs.Ring, scope []byte, signer int, secret
 func (s Scheme) Verify(msg []byte, ring lrs.Ring, scope []byte, sig []byte) (lrs.Tag, error) {
 	if ring.Len() == 0 {
 		return nil, lrs.ErrEmptyRing
+	}
+	if len(scope) == 0 {
+		return nil, lrs.ErrEmptyScope
 	}
 	if len(sig) != s.SignatureSize(ring.Len()) {
 		return nil, lrs.ErrInvalidSignature
@@ -108,9 +115,10 @@ func (s Scheme) Verify(msg []byte, ring lrs.Ring, scope []byte, sig []byte) (lrs
 	if err != nil {
 		return nil, err
 	}
-	tag, err := anon.Verify(suite, msg, set, linkScope(scope), sig)
+	tag, err := anon.Verify(suite, msg, set, scope, sig)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", lrs.ErrInvalidSignature, err)
+		// Every encoding was checked above, so only the ring equation can fail.
+		return nil, fmt.Errorf("%w: ring equation does not close", lrs.ErrInvalidSignature)
 	}
 	return tag, nil
 }
@@ -164,12 +172,4 @@ func decodePoint(suite *edwards25519.SuiteEd25519, encoded []byte) (kyber.Point,
 		return nil, lrs.ErrInvalidPublicKey
 	}
 	return point, nil
-}
-
-func linkScope(scope []byte) []byte {
-	if scope == nil {
-		// Kyber uses nil to select its unlinkable signature format.
-		return []byte{}
-	}
-	return scope
 }

@@ -52,13 +52,18 @@ func TestVerifyInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	ring := newRing(t, public)
-	msg := []byte("feedback")
-	sig, err := scheme.Sign(msg, ring, nil, 0, secret)
+	msg, scope := []byte("feedback"), []byte("test scope")
+	sig, err := scheme.Sign(msg, ring, scope, 0, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tag, err := scheme.Verify(msg, ring, []byte{}, sig); err != nil || len(tag) != lsag.PublicKeySize {
-		t.Fatalf("Verify with empty scope returned tag length %d and error %v", len(tag), err)
+	for _, empty := range [][]byte{nil, {}} {
+		if _, err := scheme.Sign(msg, ring, empty, 0, secret); !errors.Is(err, lrs.ErrEmptyScope) {
+			t.Errorf("Sign with scope %#v returned %v, want ErrEmptyScope", empty, err)
+		}
+		if _, err := scheme.Verify(msg, ring, empty, sig); !errors.Is(err, lrs.ErrEmptyScope) {
+			t.Errorf("Verify with scope %#v returned %v, want ErrEmptyScope", empty, err)
+		}
 	}
 	for _, tc := range []struct {
 		name  string
@@ -66,10 +71,10 @@ func TestVerifyInput(t *testing.T) {
 		scope []byte
 		sig   []byte
 	}{
-		{"wrong message", []byte("changed"), nil, sig},
+		{"wrong message", []byte("changed"), scope, sig},
 		{"wrong scope", msg, []byte("second round"), sig},
-		{"truncated signature", msg, nil, sig[:len(sig)-1]},
-		{"trailing byte", msg, nil, append(bytes.Clone(sig), 0)},
+		{"truncated signature", msg, scope, sig[:len(sig)-1]},
+		{"trailing byte", msg, scope, append(bytes.Clone(sig), 0)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tag, err := scheme.Verify(tc.msg, ring, tc.scope, tc.sig); tag != nil || !errors.Is(err, lrs.ErrInvalidSignature) {
@@ -79,17 +84,17 @@ func TestVerifyInput(t *testing.T) {
 	}
 	identity := make([]byte, lsag.PublicKeySize)
 	identity[0] = 1
-	if _, err := scheme.Verify(msg, newRing(t, identity), nil, sig); !errors.Is(err, lrs.ErrInvalidPublicKey) {
+	if _, err := scheme.Verify(msg, newRing(t, identity), scope, sig); !errors.Is(err, lrs.ErrInvalidPublicKey) {
 		t.Errorf("Verify with identity public key returned %v", err)
 	}
-	if _, err := scheme.Sign(msg, ring, nil, 0, make([]byte, len(secret))); !errors.Is(err, lrs.ErrInvalidSecretKey) {
+	if _, err := scheme.Sign(msg, ring, scope, 0, make([]byte, len(secret))); !errors.Is(err, lrs.ErrInvalidSecretKey) {
 		t.Errorf("Sign with zero secret key returned %v", err)
 	}
 	otherPublic, _, err := scheme.GenerateKey()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := scheme.Sign(msg, newRing(t, otherPublic), nil, 0, secret); !errors.Is(err, lrs.ErrNotMember) {
+	if _, err := scheme.Sign(msg, newRing(t, otherPublic), scope, 0, secret); !errors.Is(err, lrs.ErrNotMember) {
 		t.Errorf("Sign with a mismatched secret key returned %v", err)
 	}
 }
