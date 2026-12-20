@@ -45,11 +45,13 @@ var _ lrs.Scheme = Scheme{}
 // ID implements lrs.Scheme.
 func (Scheme) ID() lrs.SuiteID { return ID }
 
-// GenerateKey implements lrs.Scheme.
+// GenerateKey implements lrs.Scheme. The secret scalar is erased before it
+// returns; only the encoded secret key handed to the caller remains.
 func (Scheme) GenerateKey() (publicKey, secretKey []byte, err error) {
 	suite := edwards25519.NewBlakeSHA256Ed25519()
 	random := suite.RandomStream()
 	secret := suite.Scalar().Pick(random)
+	defer secret.Zero()
 	for zero := suite.Scalar().Zero(); secret.Equal(zero); {
 		secret.Pick(random)
 	}
@@ -64,7 +66,8 @@ func (Scheme) GenerateKey() (publicKey, secretKey []byte, err error) {
 	return publicKey, secretKey, nil
 }
 
-// Sign implements lrs.Scheme.
+// Sign implements lrs.Scheme. It decodes secretKey into a scalar of its own and
+// erases that scalar before it returns; it never writes to secretKey.
 func (s Scheme) Sign(msg []byte, ring lrs.Ring, scope []byte, signer int, secretKey []byte) ([]byte, error) {
 	if ring.Len() == 0 {
 		return nil, lrs.ErrEmptyRing
@@ -78,6 +81,7 @@ func (s Scheme) Sign(msg []byte, ring lrs.Ring, scope []byte, signer int, secret
 
 	suite := edwards25519.NewBlakeSHA256Ed25519()
 	secret := suite.Scalar().(canonicalScalar)
+	defer secret.Zero()
 	if len(secretKey) != scalarSize || !secret.IsCanonical(secretKey) {
 		return nil, lrs.ErrInvalidSecretKey
 	}
