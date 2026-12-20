@@ -2,17 +2,28 @@
 // Group signature of Liu, Wei and Wong (2004), using the edwards25519 suite of
 // go.dedis.ch/kyber/v4/sign/anon, pinned at v4.0.2 (D17).
 //
-// The Kyber dependency is added when the adapter is written; the module proxy
-// must be reachable for that.
+// The scheme always produces linkable signatures. Nil and empty byte slices
+// denote the same empty link scope. Use a distinct scope for each feedback round.
 package lsag
 
-import lrs "github.com/radix54/crypto-lrs"
+import (
+	"bytes"
+	"fmt"
+	"math"
+
+	lrs "github.com/radix54/crypto-lrs"
+	"go.dedis.ch/kyber/v4"
+	"go.dedis.ch/kyber/v4/group/edwards25519"
+	"go.dedis.ch/kyber/v4/sign/anon"
+)
 
 // ID is the suite identifier of LSAG over edwards25519.
 const ID lrs.SuiteID = 0x0001
 
 // PublicKeySize is the size of an encoded edwards25519 point.
 const PublicKeySize = 32
+
+const scalarSize = 32
 
 // Scheme is the LSAG implementation of lrs.Scheme.
 type Scheme struct{}
@@ -24,22 +35,141 @@ func (Scheme) ID() lrs.SuiteID { return ID }
 
 // GenerateKey implements lrs.Scheme.
 func (Scheme) GenerateKey() (publicKey, secretKey []byte, err error) {
-	return nil, nil, lrs.ErrNotImplemented
+	suite := edwards25519.NewBlakeSHA256Ed25519()
+	random := suite.RandomStream()
+	secret := suite.Scalar().Pick(random)
+	for zero := suite.Scalar().Zero(); secret.Equal(zero); {
+		secret.Pick(random)
+	}
+	publicKey, err = suite.Point().Mul(secret, nil).MarshalBinary()
+	if err != nil {
+		return nil, nil, fmt.Errorf("lsag: encode public key: %w", err)
+	}
+	secretKey, err = secret.MarshalBinary()
+	if err != nil {
+		return nil, nil, fmt.Errorf("lsag: encode secret key: %w", err)
+	}
+	return publicKey, secretKey, nil
 }
 
 // Sign implements lrs.Scheme.
-func (Scheme) Sign(msg []byte, ring lrs.Ring, scope []byte, signer int, secretKey []byte) ([]byte, error) {
-	return nil, lrs.ErrNotImplemented
+func (s Scheme) Sign(msg []byte, ring lrs.Ring, scope []byte, signer int, secretKey []byte) ([]byte, error) {
+	if ring.Len() == 0 {
+		return nil, lrs.ErrEmptyRing
+	}
+	if signer < 0 || signer >= ring.Len() {
+		return nil, lrs.ErrNotMember
+	}
+
+	suite := edwards25519.NewBlakeSHA256Ed25519()
+	secret := suite.Scalar().(canonicalScalar)
+	if len(secretKey) != scalarSize || !secret.IsCanonical(secretKey) {
+		return nil, lrs.ErrInvalidSecretKey
+	}
+	if err := secret.UnmarshalBinary(secretKey); err != nil || secret.Equal(suite.Scalar().Zero()) {
+		return nil, lrs.ErrInvalidSecretKey
+	}
+	set, err := decodeRing(suite, ring)
+	if err != nil {
+		return nil, err
+	}
+	if !suite.Point().Mul(secret, nil).Equal(set[signer]) {
+		return nil, lrs.ErrNotMember
+	}
+
+	sig := anon.Sign(suite, msg, set, linkScope(scope), signer, secret)
+	if len(sig) != s.SignatureSize(ring.Len()) {
+		return nil, fmt.Errorf("lsag: unexpected encoded signature size %d", len(sig))
+	}
+	return sig, nil
 }
 
 // Verify implements lrs.Scheme.
-func (Scheme) Verify(msg []byte, ring lrs.Ring, scope []byte, sig []byte) (lrs.Tag, error) {
-	return nil, lrs.ErrNotImplemented
+func (s Scheme) Verify(msg []byte, ring lrs.Ring, scope []byte, sig []byte) (lrs.Tag, error) {
+	if ring.Len() == 0 {
+		return nil, lrs.ErrEmptyRing
+	}
+	if len(sig) != s.SignatureSize(ring.Len()) {
+		return nil, lrs.ErrInvalidSignature
+	}
+
+	suite := edwards25519.NewBlakeSHA256Ed25519()
+	scalar := suite.Scalar().(canonicalScalar)
+	tagOffset := len(sig) - PublicKeySize
+	for offset := 0; offset < tagOffset; offset += scalarSize {
+		if !scalar.IsCanonical(sig[offset : offset+scalarSize]) {
+			return nil, lrs.ErrInvalidSignature
+		}
+	}
+	if _, err := decodePoint(suite, sig[tagOffset:]); err != nil {
+		return nil, fmt.Errorf("%w: malformed linkage tag", lrs.ErrInvalidSignature)
+	}
+	set, err := decodeRing(suite, ring)
+	if err != nil {
+		return nil, err
+	}
+	tag, err := anon.Verify(suite, msg, set, linkScope(scope), sig)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", lrs.ErrInvalidSignature, err)
+	}
+	return tag, nil
 }
 
 // PublicKeySize implements lrs.Scheme.
 func (Scheme) PublicKeySize() int { return PublicKeySize }
 
-// SignatureSize implements lrs.Scheme. The exact formula is pinned by a test
-// vector once the adapter exists.
-func (Scheme) SignatureSize(n int) int { return -1 }
+// SignatureSize returns the size of the initial challenge, one response per ring
+// member, and the linkage tag. It returns -1 for an invalid or overflowing size.
+func (Scheme) SignatureSize(n int) int {
+	if n <= 0 || n > (math.MaxInt-PublicKeySize)/scalarSize-1 {
+		return -1
+	}
+	return (n+1)*scalarSize + PublicKeySize
+}
+
+// The pinned Edwards25519 suite exposes canonical encoding checks on its scalars.
+type canonicalScalar interface {
+	kyber.Scalar
+	IsCanonical([]byte) bool
+}
+
+func decodeRing(suite *edwards25519.SuiteEd25519, ring lrs.Ring) (anon.Set, error) {
+	set := make(anon.Set, ring.Len())
+	for i := range set {
+		key := ring.Key(i)
+		if len(key) != PublicKeySize {
+			return nil, fmt.Errorf("lsag: ring member %d: %w", i, lrs.ErrKeySize)
+		}
+		point, err := decodePoint(suite, key)
+		if err != nil {
+			return nil, fmt.Errorf("lsag: ring member %d: %w", i, err)
+		}
+		set[i] = point
+	}
+	return set, nil
+}
+
+func decodePoint(suite *edwards25519.SuiteEd25519, encoded []byte) (kyber.Point, error) {
+	point := suite.Point()
+	if err := point.UnmarshalBinary(encoded); err != nil {
+		return nil, lrs.ErrInvalidPublicKey
+	}
+	canonical, err := point.MarshalBinary()
+	if err != nil || !bytes.Equal(encoded, canonical) || point.Equal(suite.Point().Null()) {
+		return nil, lrs.ErrInvalidPublicKey
+	}
+	// In the prime-order subgroup, multiplying by its order minus one equals negation.
+	minusOne := suite.Scalar().Neg(suite.Scalar().One())
+	if !suite.Point().Mul(minusOne, point).Equal(suite.Point().Neg(point)) {
+		return nil, lrs.ErrInvalidPublicKey
+	}
+	return point, nil
+}
+
+func linkScope(scope []byte) []byte {
+	if scope == nil {
+		// Kyber uses nil to select its unlinkable signature format.
+		return []byte{}
+	}
+	return scope
+}
