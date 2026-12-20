@@ -4,6 +4,18 @@
 //
 // The scheme always produces linkable signatures and refuses an empty link
 // scope (lrs.ErrEmptyScope). Use a distinct scope for each feedback round.
+//
+// Kyber departs from the paper in one place: its challenge hash takes the link
+// scope where Liu, Wei and Wong hash the list of ring keys, and the link base
+// point is derived from the scope, not from the ring. The ring is still bound:
+// every key enters the challenge chain, so a signature made over one ring does
+// not verify over another. A cyclic shift of the ring would verify, but
+// lrs.Ring has one canonical order, so a shifted ring cannot be expressed.
+//
+// Kyber's decoders accept non-reduced scalars, non-canonical point encodings
+// and points outside the prime-order subgroup. This package rejects all three
+// before calling Kyber: otherwise anyone could re-encode a valid signature into
+// new bytes, and a signer could present several linkage tags in one scope.
 package lsag
 
 import (
@@ -17,7 +29,7 @@ import (
 	"go.dedis.ch/kyber/v4/sign/anon"
 )
 
-// ID is the suite identifier of LSAG over edwards25519.
+// ID is the crypto-lrs suite identifier of LSAG over edwards25519.
 const ID lrs.SuiteID = 0x0001
 
 // PublicKeySize is the size of an encoded edwards25519 point.
