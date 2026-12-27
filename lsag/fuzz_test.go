@@ -8,7 +8,7 @@ import (
 )
 
 // FuzzVerify feeds Verify arbitrary messages and signature bytes over the first
-// vector's ring and scope (NFR4: sigma reaches submission-service from anyone).
+// vector's ring and scope (NFR5: sigma reaches submission-service from anyone).
 // Verify must never panic, and nothing but the vector's own (message,
 // signature) pair may verify: any other accepted input would be a forgery or a
 // second encoding of the same signature.
