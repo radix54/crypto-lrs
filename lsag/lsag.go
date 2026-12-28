@@ -1,6 +1,6 @@
 // Package lsag implements lrs.Scheme with the Linkable Spontaneous Anonymous
 // Group signature of Liu, Wei and Wong (2004), using the edwards25519 suite of
-// go.dedis.ch/kyber/v4/sign/anon, pinned at v4.0.2 (D17).
+// go.dedis.ch/kyber/v4/sign/anon, pinned at v4.0.2.
 //
 // The scheme always produces linkable signatures and refuses an empty link
 // scope (lrs.ErrEmptyScope). Use a distinct scope for each feedback round.

@@ -48,7 +48,7 @@ var vectorInputs = []struct {
 }
 
 // TestVectors re-signs every vector with its seeded stream and requires the
-// stored bytes, so a change in Kyber's signing or verification fails here (D17).
+// stored bytes, so a change in Kyber's signing or verification fails here.
 // Run with -update to regenerate the file.
 func TestVectors(t *testing.T) {
 	if *update {

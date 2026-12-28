@@ -9,7 +9,7 @@ Kyber's signing is deterministic: `TestVectors` signs again and requires the
 same bytes, then checks `Verify` and `SignatureSize`. The vectors cover rings of
 1, 3 and 10 members; the first one is the original crypto-lrs vector.
 
-Regenerate the file, for example after a reviewed Kyber upgrade (D17), with:
+Regenerate the file, for example after a reviewed Kyber upgrade, with:
 
 ```sh
 go test ./lsag -run TestVectors -update

@@ -113,8 +113,8 @@ func TestSignRejectsBadInput(t *testing.T) {
 	}
 }
 
-// TestRingSwap checks D19: a signature verifies only against the ring it was
-// made over (spec, SR2).
+// TestRingSwap checks that a signature verifies only against the ring it was
+// made over (SR2).
 func TestRingSwap(t *testing.T) {
 	scheme := lsag.Scheme{}
 	ring, secrets := testRing(t, 4)
